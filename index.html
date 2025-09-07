@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chiptune Module Remixer — Audio → .xm Generator (Experimental)</title>
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <h1>Chiptune Module Remixer</h1>
+    <p class="tagline">An experimental GitHub Pages companion: concepts, algorithm, and a prototype "audio → .xm" generator demo.</p>
+  </header>
+
+  <main class="content">
+    <section id="intro">
+      <h2>Overview</h2>
+      <p>
+        This site documents an approach to remixing arbitrary audio into tracker modules in the XM format.
+        It is written for chiptune artists, developers, and audio-hackers who want a reproducible pipeline to transform
+        audio files (WAV/MP3/OGG) into a module-based representation with patterns, instruments and samples.
+      </p>
+      <p>
+        The project contains:
+        a long-form explanation of goals and algorithms, a practical "how it works" section,
+        and a lightweight, client-side prototype that demonstrates the pipeline in the browser.
+      </p>
+    </section>
+
+    <section id="background">
+      <h2>Background: Chiptune Modules and the XM Format</h2>
+      <p>
+        Tracker formats such as XM (FastTracker II Extended Module) represent music as a list of patterns.
+        Each pattern contains rows of note events, instrument numbers and effect commands. Instruments reference
+        samples (raw PCM data) which the tracker plays back at different periods to achieve different pitches.
+      </p>
+      <p>
+        The fundamental idea in converting audio to XM is to analyze the incoming sound and create an arrangement
+        expressed in patterns and instruments. The conversion usually involves:
+      </p>
+      <ul>
+        <li>segmentation and onset detection (where to place notes)</li>
+        <li>pitch detection (what note each segment corresponds to)</li>
+        <li>sample creation (slicing or resynthesizing audio segments into samples)</li>
+        <li>pattern generation (mapping notes into tracker rows)</li>
+      </ul>
+    </section>
+
+    <section id="goals">
+      <h2>Design Goals</h2>
+      <ol>
+        <li>Produce an arrangement that preserves the character of the source audio while being playable in trackers.</li>
+        <li>Create small, efficient module files suitable for chiptune aesthetics.</li>
+        <li>Offer an interactive experiment (browser-based) to iterate quickly.</li>
+      </ol>
+    </section>
+
+    <section id="pipeline">
+      <h2>Pipeline (Conceptual)</h2>
+      <p>
+        Here is a high-level pipeline for audio → XM conversion:
+      </p>
+      <ol>
+        <li><strong>Preprocessing</strong>: normalize, downmix to mono, resample to tracker-friendly rates (e.g. 22kHz or 16kHz).</li>
+        <li><strong>Onset & segmentation</strong>: find transient points to slice audio into 'samples' or short grains.</li>
+        <li><strong>Pitch estimation</strong>: for each segment, estimate the predominant pitch (e.g. via autocorrelation or FFT-based harmonic peak detection).</li>
+        <li><strong>Mapping to notes</strong>: quantize estimated pitch to nearest tracker note (e.g. C-0 ... B-7) and choose an instrument/sample.</li>
+        <li><strong>Sample creation</strong>: create short loopable samples from segments (optionally apply envelope, bitcrush, lowpass).</li>
+        <li><strong>Pattern creation</strong>: arrange quantized notes into patterns (64 rows typical), apply effects (vol slides, retrig) to emulate remixes.</li>
+        <li><strong>XM export</strong>: build the module file with header, patterns and instruments + samples.</li>
+      </ol>
+      <p>
+        Each step has many tradeoffs: how long should samples be, whether to preserve timbre vs. compress size, and how much automation versus manual editing to allow.
+      </p>
+    </section>
+
+    <section id="algorithms">
+      <h2>Key Algorithms (Detailed)</h2>
+
+      <h3>1) Onset Detection</h3>
+      <p>
+        Compute a short-time energy or spectral flux over frames (e.g. 10–30 ms windows with 50% overlap) and mark peaks that exceed a threshold.
+        These peaks become candidate slice points. Adaptive thresholds or median filters reduce false detections from noise.
+      </p>
+
+      <h3>2) Pitch Detection</h3>
+      <p>
+        For each slice, find the fundamental frequency. Methods:
+      </p>
+      <ul>
+        <li>Autocorrelation: robust for monophonic parts, returns a lag corresponding to pitch period.</li>
+        <li>FFT / Harmonic Product Spectrum: find spectral peaks and infer fundamentals.</li>
+      </ul>
+      <p>
+        Translate frequency (Hz) to tracker note numbers by mapping to semitone scale: note = round(12 * log2(freq / A4)) + offset.
+      </p>
+
+      <h3>3) Sample Creation and Conditioning</h3>
+      <p>
+        Slices can be used as raw samples or resynthesized:
+        <ul>
+          <li>Trim leading/trailing silence, apply fade in/out to avoid clicks.</li>
+          <li>Normalize amplitude, optionally apply bit depth reduction (8-bit/12-bit) and downsampling for chiptune flavor.</li>
+          <li>For sustain, try extracting single-cycle waveforms or loopable segments for stable notes.</li>
+        </ul>
+      </p>
+
+      <h3>4) Pattern Generation</h3>
+      <p>
+        Decide how dense the patterns should be: place notes on quantized grid (16th/8th notes), derive velocity/volume from segment energy,
+        and apply simple tracker effects:
+      </p>
+      <ul>
+        <li>Volume column for dynamics</li>
+        <li>Arpeggio effect: emulate chords by rapid note changes in effect columns</li>
+        <li>Portamento or retrigger: for repeated slices</li>
+      </ul>
+    </section>
+
+    <section id="limitations">
+      <h2>Practical Limitations & Tradeoffs</h2>
+      <p>
+        Converting dense polyphonic, reverb-heavy, or complex mixes into discrete tracker instruments is lossy. This workflow shines when:
+      </p>
+      <ul>
+        <li>Source contains rhythmic elements or distinct melodic lines.</li>
+        <li>Artist accepts chiptune-style artifacts (limited sample rate, bit-depth, looped samples).</li>
+      </ul>
+      <p>
+        The goal is often to create a playable aesthetic remix rather than a faithful reconstruction.
+      </p>
+    </section>
+
+    <section id="prototype">
+      <h2>Experimental Browser Prototype</h2>
+      <p>
+        Below is a small in-browser prototype. It's educational: it demonstrates the pipeline steps (decode, segment, estimate pitch, build a
+        small module descriptor) — but it doesn't (yet) produce a full, standards-compliant XM binary that every tracker will load.
+        Use the generator to create a prototype "XM descriptor" that you can import into a tracker-authoring tool or iterate on.
+      </p>
+
+      <div class="generator">
+        <label for="audioFile">Select audio (wav/mp3/ogg):</label>
+        <input id="audioFile" type="file" accept="audio/*" />
+        <div class="controls">
+          <label for="sensitivity">Segmentation sensitivity</label>
+          <input id="sensitivity" type="range" min="0.1" max="3" step="0.1" value="1.0" />
+          <button id="analyzeBtn">Analyze</button>
+          <button id="generateBtn" disabled>Generate .xm (prototype descriptor)</button>
+        </div>
+
+        <div id="status" class="status">Idle.</div>
+        <div id="visual" class="visual"></div>
+      </div>
+
+      <p class="warning">
+        Note: This generator outputs a descriptive prototype file (JSON) with the .xm extension. It is intended for experimentation and to show
+        how patterns & instruments might be created. Converting that descriptor to a full binary XM is left as an exercise and a future enhancement.
+      </p>
+    </section>
+
+    <section id="howto">
+      <h2>How to Use this Repo & Deploy</h2>
+      <p>
+        - To host this site on GitHub Pages: push to a repository named <code>YOUR-USERNAME.github.io</code> or enable Pages on any repository and
+        set the appropriate branch (usually <code>main</code>) and folder (<code>/</code> or <code>/docs</code>).
+      </p>
+      <p>
+        - The prototype runs fully client-side; no server is required. Upload audio, tweak sensitivity, and press generate.
+      </p>
+    </section>
+
+    <section id="next">
+      <h2>Next Steps & Roadmap</h2>
+      <ul>
+        <li>Produce a full XM binary exporter that writes valid instrument/sample blocks.</li>
+        <li>Improve pitch detection and separation for polyphonic material.</li>
+        <li>Provide presets (lo-fi, chip-8, 8-bit, SID-like).</li>
+        <li>Allow manual editing of slices, mapping and patterns before export.</li>
+      </ul>
+    </section>
+
+    <footer class="site-footer">
+      <p>Experimental project • Not production-ready. Contributions welcome — open an issue or PR.</p>
+    </footer>
+  </main>
+
+  <script src="assets/script.js"></script>
+</body>
+</html>
